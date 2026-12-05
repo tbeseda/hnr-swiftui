@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <g fill="#ffffff">
+    <!-- H -->
+    <rect x="232" y="180" width="80" height="360"/>
+    <rect x="392" y="180" width="80" height="360"/>
+    <rect x="312" y="327" width="80" height="66"/>
+    <!-- N -->
+    <rect x="552" y="180" width="80" height="360"/>
+    <rect x="712" y="180" width="80" height="360"/>
+    <polygon points="552,180 632,180 792,540 712,540"/>
+  </g>
+  <!-- feed bars, fading out: newest first -->
+  <g fill="#ffffff">
+    <rect x="232" y="620" width="560" height="48" rx="24" opacity="0.65"/>
+    <rect x="232" y="704" width="440" height="48" rx="24" opacity="0.38"/>
+    <rect x="232" y="788" width="320" height="48" rx="24" opacity="0.18"/>
+  </g>
+</svg>

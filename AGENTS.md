@@ -209,7 +209,13 @@ macOS gives first responder to the first text field in a popover and selects its
 
 ## Assets
 
-The app icon is in `HNReader/Assets.xcassets/AppIcon.appiconset/` (16 to 1024 px). `icons/` holds web icons up to 512 px, so `icon_1024x1024.png` in the appiconset is the largest copy. When the icon changes, regenerate all appiconset sizes from a 1024 px source.
+The app icon is the Icon Composer document `HNReader/AppIcon.icon`, with one SVG layer (`Assets/mark.svg`). Edit it in Icon Composer. Xcode compiles it into `Assets.car` and `AppIcon.icns`, so the app has no asset catalog and no PNG icon set.
+
+To render a PNG of the icon, use the `ictool` inside Icon Composer.app (the one in `Developer/usr/bin` has no export command):
+
+```sh
+"/Applications/Xcode.app/Contents/Applications/Icon Composer.app/Contents/Executables/ictool" HNReader/AppIcon.icon --export-image --output-file icon.png --platform macOS --rendition Default --width 1024 --height 1024 --scale 1
+```
 
 ## Release
 
