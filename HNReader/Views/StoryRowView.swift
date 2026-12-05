@@ -22,6 +22,7 @@ struct StoryRowView: View {
                 .frame(width: 6, height: 6)
                 .frame(width: gutter)
                 .padding(.top, 6)
+                .offset(x: -6)
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline) {
@@ -38,9 +39,12 @@ struct StoryRowView: View {
                     Spacer()
 
                     HStack(spacing: 4) {
-                        Text(story.timeLabel)
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                        // `context.date` lags up to a minute, so `timeLabel` reads the clock itself.
+                        TimelineView(.everyMinute) { _ in
+                            Text(story.timeLabel)
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
                         Image(systemName: "chevron.right")
                             .font(.caption2)
                             .foregroundStyle(.tertiary)

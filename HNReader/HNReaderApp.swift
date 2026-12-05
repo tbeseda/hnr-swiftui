@@ -5,7 +5,7 @@ struct HNReaderApp: App {
     @State private var appState = AppState()
 
     var body: some Scene {
-        WindowGroup {
+        Window("HNReader", id: "main") {
             ContentView()
                 .environment(appState)
         }

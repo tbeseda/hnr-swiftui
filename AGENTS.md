@@ -28,7 +28,7 @@ HNReader is a native macOS app that lists Hacker News stories newest first. It r
 
 ## Architecture
 
-- Scenes: one `WindowGroup` and one `Settings`.
+- Scenes: one `Window` and one `Settings`. The app is single-window: no File > New Window, and closing the window quits the app.
 - `AppState` (`@MainActor @Observable`, injected with `.environment()`) holds the app state. `HNClient` and `StoryClassifier` are immutable `Sendable` structs.
 - `@AppStorage` holds user preferences. Declare each key and its default once, in `Preferences.swift`, and use `@AppStorage(.name)`.
 - Views are flat and declarative. Load data with `.task {}`, not `onAppear` plus `Task`. Show error and loading states inline. Prefer a computed property to a method that takes no parameters.
@@ -37,7 +37,7 @@ HNReader is a native macOS app that lists Hacker News stories newest first. It r
 
 ### Filters and Settings
 
-The toolbar filter button (`line.3.horizontal.decrease.circle`, filled while a filter narrows the list) opens `FilterPopover`. It holds the view filters: points threshold, community posts, front page, and hide AI. They apply immediately, and the panel states the counts in words ("Showing 627 of 967"). The toolbar search field filters by title and hostname.
+The toolbar filter button (`line.3.horizontal.decrease.circle`, filled while a filter narrows the list) opens `FilterPopover`. It holds the view filters: points threshold, community posts, front page, and hide AI. The toggles apply immediately. The points field and stepper edit a draft, and `FilterPopover` writes `minPoints` when the panel closes, so the list and any fetch wait until then. The panel states the counts in words ("Showing 627 of 967"). The toolbar search field filters by title and hostname.
 
 Settings (Cmd+,) holds preferences that rarely change: background refresh interval, dock badge, and the classification opt-in. Keep this split: a filter is not a preference.
 
@@ -105,7 +105,7 @@ The client drops items with `deleted` or `dead`, and requests that return litera
 
 ## Timestamps
 
-The list shows relative time for today's stories ("2h ago", "15m ago"), `EEE HH:mm` for the six days before, and `yyyy-MM-dd HH:mm` for older stories. A label must never mean two different dates, so a weekday is shown only where it cannot repeat. The expanded row always shows `yyyy-MM-dd HH:mm`. Do not use locale-dependent formats.
+The list shows relative time for today's stories ("2h ago", "15m ago"), `EEE HH:mm` for the six days before, and `yyyy-MM-dd HH:mm` for older stories. Each row redraws its label every minute (`TimelineView(.everyMinute)`), so the labels stay current without a refresh. A label must never mean two different dates, so a weekday is shown only where it cannot repeat. The expanded row always shows `yyyy-MM-dd HH:mm`. Do not use locale-dependent formats.
 
 ## AI story filter (experimental)
 

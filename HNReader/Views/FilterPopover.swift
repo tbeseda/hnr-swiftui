@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The toolbar filter panel. Filters apply immediately.
+/// The toolbar filter panel. Toggles apply immediately; the points threshold applies when the panel closes.
 struct FilterPopover: View {
     // Read here, so only this view re-renders as classification progresses.
     @Environment(AppState.self) private var appState
@@ -10,6 +10,7 @@ struct FilterPopover: View {
     @AppStorage(.classifyAIStories) private var classifyAIStories
     @AppStorage(.hideAIStories) private var hideAIStories
     @FocusState private var pointsFocused: Bool
+    @State private var pointsDraft: Int?
 
     let classifierAvailable: Bool
     let shownCount: Int
@@ -19,12 +20,11 @@ struct FilterPopover: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             LabeledContent("Minimum points") {
-                // Commits on Enter or focus loss, so typing "100" doesn't fetch at 1 and 10.
-                TextField("Points", value: $minPoints, format: .number)
+                TextField("Points", value: points, format: .number)
                     .multilineTextAlignment(.trailing)
                     .frame(width: 48)
                     .focused($pointsFocused)
-                Stepper("Minimum points", value: $minPoints, in: 1...1000, step: 5)
+                Stepper("Minimum points", value: points, in: 1...1000, step: 5)
                     .labelsHidden()
             }
 
@@ -55,10 +55,17 @@ struct FilterPopover: View {
             try? await Task.sleep(for: .milliseconds(150))
             pointsFocused = false
         }
+        .onDisappear {
+            if let pointsDraft { minPoints = pointsDraft }
+        }
         .onChange(of: hideAIStories) {
             // Hiding needs verdicts, so it turns classification on.
             if hideAIStories { classifyAIStories = true }
         }
+    }
+
+    private var points: Binding<Int> {
+        Binding(get: { pointsDraft ?? minPoints }, set: { pointsDraft = $0 })
     }
 
     private var aiStatus: String {
