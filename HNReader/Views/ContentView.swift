@@ -16,13 +16,11 @@ struct ContentView: View {
     @State private var visitedIDs: Set<String> = []
     @State private var filterText = ""
 
-    /// Classification is opted in (Settings) and the on-device model can run
     private var classifierEnabled: Bool { classifyAIStories && classifierAvailable }
 
-    /// The AI filter is on and there is a classifier to back it
     private var isHidingAI: Bool { classifierEnabled && hideAIStories }
 
-    /// Any filter beyond the points threshold is narrowing the list
+    /// A filter other than the points threshold narrows the list.
     private var anyFilterActive: Bool { !showCommunityPosts || frontPageOnly || isHidingAI }
 
     var body: some View {
@@ -46,8 +44,6 @@ struct ContentView: View {
         }
         .frame(minWidth: 550, minHeight: 400)
         .safeAreaInset(edge: .top, spacing: 0) {
-            // The one classifier problem worth a notice: the filter keeps
-            // working, but on whatever keyword list loaded last
             if classifyAIStories, let message = appState.remoteConfigError {
                 Label(message, systemImage: "exclamationmark.triangle")
                     .font(.caption)
@@ -58,15 +54,7 @@ struct ContentView: View {
             }
         }
         .overlay(alignment: .bottomLeading) {
-            if let url = appState.hoveredURL {
-                Text(url.absoluteString)
-                    .font(.caption)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(.bar, in: UnevenRoundedRectangle(topTrailingRadius: 6))
-            }
+            HoveredLinkBar()
         }
         .searchable(text: $filterText, placement: .toolbar, prompt: "Filter")
         .toolbar {
@@ -74,7 +62,6 @@ struct ContentView: View {
                 Button {
                     showFilters.toggle()
                 } label: {
-                    // Filled while narrowing the list, the Mail convention
                     Label("Filters", systemImage: "line.3.horizontal.decrease.circle")
                         .symbolVariant(anyFilterActive ? .fill : .none)
                 }
@@ -104,9 +91,7 @@ struct ContentView: View {
             }
         }
         .task(id: minPoints) {
-            // First run is the launch load. Later runs are threshold changes
-            // from the filter panel; keying the task on the value cancels a
-            // fan-out that a newer value has superseded.
+            // The first run is the launch load. Later runs are threshold changes.
             if hasLoaded {
                 await appState.applyThreshold(minPoints: minPoints, classify: classifyAIStories)
             } else {
@@ -134,7 +119,7 @@ struct ContentView: View {
             updateDockBadge()
         }
         .onChange(of: classifyAIStories) {
-            // Re-check: the user may have just enabled Apple Intelligence
+            // The user may have just turned on Apple Intelligence.
             classifierAvailable = StoryClassifier.unavailableReason == nil
             if classifierEnabled {
                 appState.loadRemoteConfig()
@@ -145,13 +130,13 @@ struct ContentView: View {
             appState.recountNewStories(minPoints: minPoints, hidingAI: isHidingAI)
         }
         .onChange(of: hideAIStories) {
-            // Hiding is a user action, so the latest verdicts may apply now
+            // A user action, so the latest verdicts can apply now.
             if hideAIStories { appState.syncVerdictSnapshot() }
             appState.recountNewStories(minPoints: minPoints, hidingAI: isHidingAI)
         }
     }
 
-    /// Stories after the community, front-page, and text filters
+    /// Stories after the community, front page, and text filters
     private var visibleStories: [Story] {
         let query = filterText.lowercased()
         return appState.stories.filter { story in
@@ -177,11 +162,10 @@ struct ContentView: View {
 
     /// Stories at the current threshold that the classifier marked AI
     private var aiStoryCount: Int {
-        appState.stories.filter { appState.verdicts[$0.storyID] == .ai }.count
+        appState.stories.count { appState.verdicts[$0.storyID] == .ai }
     }
 
     private var storyList: some View {
-        let indexMap = storyIndexMap
         let stories = filteredStories
         let dividerID = dividerStoryID(in: stories)
         return List {
@@ -192,7 +176,7 @@ struct ContentView: View {
                 }
                 StoryRowView(
                     story: story,
-                    isNewlyQualified: isNewlyQualified(story, indexMap: indexMap),
+                    isNewlyQualified: isNewlyQualified(story),
                     isVisited: visitedIDs.contains(story.storyID),
                     onVisit: { visitedIDs.insert(story.storyID) }
                 )
@@ -200,28 +184,16 @@ struct ContentView: View {
         }
     }
 
-    /// The divider sits above the first displayed story at or before the
-    /// last-seen story. Item IDs increase with time, so comparing IDs keeps
-    /// the divider in place when a filter hides the last-seen story itself.
+    /// The first displayed story at or below the last-seen ID, so a hidden last-seen story keeps the divider.
     private func dividerStoryID(in stories: [Story]) -> String? {
         guard let lastSeen = Int(lastSeenStoryID) else { return nil }
-        return stories.first { (Int($0.storyID) ?? 0) <= lastSeen }?.storyID
+        return stories.first { $0.itemID <= lastSeen }?.storyID
     }
 
-    /// Map of story ID to index in the full story list, computed once per render
-    private var storyIndexMap: [String: Int] {
-        Dictionary(uniqueKeysWithValues: appState.stories.enumerated().map { ($1.storyID, $0) })
-    }
-
-    /// Story is newly qualified if it's below the divider and wasn't in the previous refresh
-    private func isNewlyQualified(_ story: Story, indexMap: [String: Int]) -> Bool {
-        guard !appState.previousStoryIDs.isEmpty else { return false }
-        guard let divider = indexMap[lastSeenStoryID],
-              let idx = indexMap[story.storyID],
-              idx >= divider else {
-            return false
-        }
-        return !appState.previousStoryIDs.contains(story.storyID)
+    /// Below the divider, and not displayed before the last refresh.
+    private func isNewlyQualified(_ story: Story) -> Bool {
+        guard !appState.previousStoryIDs.isEmpty, let lastSeen = Int(lastSeenStoryID) else { return false }
+        return story.itemID <= lastSeen && !appState.previousStoryIDs.contains(story.storyID)
     }
 
     private func updateDockBadge() {
@@ -231,17 +203,32 @@ struct ContentView: View {
     }
 
     private func refresh() async {
-        // The divider moves in the same frame as the promoted stories;
-        // the network pass only settles scores afterward
         lastSeenStoryID = appState.beginRefresh(
             minPoints: minPoints,
             lastSeenStoryID: lastSeenStoryID
         )
         await appState.finishRefresh(minPoints: minPoints, classify: classifyAIStories)
 
-        // First launch ever: mark the top story seen so no divider shows
+        // First launch: mark the top story seen, so no divider shows.
         if lastSeenStoryID.isEmpty {
             lastSeenStoryID = appState.stories.first?.storyID ?? ""
+        }
+    }
+}
+
+/// Reads `hoveredURL` in its own body, so a hover doesn't re-render the story list.
+private struct HoveredLinkBar: View {
+    @Environment(AppState.self) private var appState
+
+    var body: some View {
+        if let url = appState.hoveredURL {
+            Text(url.absoluteString)
+                .font(.caption)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(.bar, in: UnevenRoundedRectangle(topTrailingRadius: 6))
         }
     }
 }

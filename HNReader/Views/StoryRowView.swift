@@ -9,7 +9,7 @@ struct StoryRowView: View {
     var onVisit: () -> Void = {}
 
     @Environment(AppState.self) private var appState
-    @AppStorage("openLinksInBackground") private var openLinksInBackground = false
+    @Environment(\.openURL) private var openURL
     @AppStorage("classifyAIStories") private var classifyAIStories = false
     @State private var isExpanded = false
 
@@ -48,7 +48,7 @@ struct StoryRowView: View {
                     }
                     .contentShape(Rectangle())
                     .onTapGesture { isExpanded.toggle() }
-                    .pointerOnHover()
+                    .pointerStyle(.link)
                 }
 
                 HStack(spacing: 8) {
@@ -75,7 +75,6 @@ struct StoryRowView: View {
                     if story.isLaunchHN {
                         storyTag("Launch")
                     }
-
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -105,8 +104,6 @@ struct StoryRowView: View {
         }
     }
 
-    /// Story attributes not worth a place in the collapsed row: author,
-    /// absolute time, full link, HN item ID, raw tags, and the AI verdict
     private var metadata: some View {
         Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 2) {
             metadataRow("Author") {
@@ -161,9 +158,7 @@ struct StoryRowView: View {
         }
     }
 
-    /// The stored verdict with the stage, prompt, and model that produced
-    /// it, or the pending state while classification is on. Nil hides the
-    /// row when the feature is off and nothing was ever classified.
+    /// Nil hides the row: classification is off and the story has no verdict.
     private var verdictLabel: String? {
         guard let stored = appState.storedVerdict(for: story.storyID) else {
             return classifyAIStories ? "Not yet classified" : nil
@@ -187,16 +182,6 @@ struct StoryRowView: View {
 
     private var authorURL: URL {
         URL(string: "https://news.ycombinator.com/user?id=\(story.author)")!
-    }
-
-    private func openURL(_ url: URL) {
-        if openLinksInBackground {
-            let config = NSWorkspace.OpenConfiguration()
-            config.activates = false
-            NSWorkspace.shared.open(url, configuration: config, completionHandler: nil)
-        } else {
-            NSWorkspace.shared.open(url)
-        }
     }
 
     private func storyTag(_ label: String) -> some View {

@@ -9,7 +9,9 @@ struct HNReaderApp: App {
             ContentView()
                 .environment(appState)
         }
-        .defaultSize(width: 550, height: NSScreen.main?.visibleFrame.height ?? 800)
+        .defaultWindowPlacement { _, context in
+            WindowPlacement(size: CGSize(width: 550, height: context.defaultDisplay.visibleRect.height))
+        }
         .windowToolbarStyle(.unified(showsTitle: false))
 
         Settings {

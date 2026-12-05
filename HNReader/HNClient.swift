@@ -3,25 +3,16 @@ import Foundation
 struct HNClient: Sendable {
     private static let baseURL = "https://hacker-news.firebaseio.com/v0"
 
-    /// How many of the top-ranked stories count as "front page"
     private static let frontPageCount = 30
 
-    // The API is HTTP/1.1 only, so item fan-out speed is bounded by
-    // connection count. Measured July 2026: 40 connections halve the
-    // fan-out time vs 20; 64 is slower again, so 40 is the sweet spot.
+    // HTTP/1.1 only: 40 connections is the measured optimum (see AGENTS.md).
     private static let session: URLSession = {
         let config = URLSessionConfiguration.default
         config.httpMaximumConnectionsPerHost = 40
         return URLSession(configuration: config)
     }()
 
-    /// Fetches the union of HN "top" (~500, front-page ranking), "best"
-    /// (~200, highest-scoring recent), and "new" (~500, every submission
-    /// regardless of score) story lists and splits items at the points
-    /// threshold. `checkedIDs` (fetched earlier this session, below
-    /// threshold) are skipped unless currently ranked -- unranked scores
-    /// are effectively frozen, so a story can't cross the threshold
-    /// without first re-entering the rankings.
+    /// Fetches the top, best, and new lists. Skips `checkedIDs` unless ranked.
     func fetchStories(minPoints: Int, checkedIDs: Set<Int> = []) async throws -> FetchResult {
         async let topList = fetchIDs("topstories")
         async let bestList = fetchIDs("beststories")
@@ -37,12 +28,7 @@ struct HNClient: Sendable {
         return Self.split(items, minPoints: minPoints, frontPageIDs: Set(top.prefix(Self.frontPageCount)))
     }
 
-    /// Finds qualifying stories submitted after the reference ID. Item IDs
-    /// increase monotonically, so only list IDs above the reference need
-    /// fetching: newstories covers every submission (~8h deep) and
-    /// topstories catches older risers. `knownIDs` (already stored) are
-    /// never fetched; `checkedIDs` follow the same ranked-recheck rule as
-    /// in `fetchStories`.
+    /// Fetches top and new IDs above `referenceID`. Skips `knownIDs`, and `checkedIDs` unless ranked.
     func fetchNewStories(
         minPoints: Int,
         newerThan referenceID: Int,
@@ -82,7 +68,6 @@ struct HNClient: Sendable {
         try JSONDecoder().decode([Int].self, from: await fetch(path: "\(list).json"))
     }
 
-    /// Fetches items concurrently, dropping failures and non-stories
     private func fetchItems(_ ids: [Int]) async -> [HNItem] {
         await withTaskGroup(of: HNItem?.self) { group in
             for id in ids {
@@ -98,7 +83,7 @@ struct HNClient: Sendable {
 
     private func fetchItem(_ id: Int) async throws -> HNItem? {
         let data = try await fetch(path: "item/\(id).json")
-        // Deleted or unpropagated items return literal "null"
+        // Deleted or unpropagated items return literal "null".
         if data == Data("null".utf8) { return nil }
         return try JSONDecoder().decode(HNItem.self, from: data)
     }
@@ -120,16 +105,13 @@ struct HNClient: Sendable {
     }
 }
 
-/// Result of an item fan-out, split at the points threshold
+/// Fetched items, split at the points threshold.
 struct FetchResult: Sendable {
     let qualifying: [Story]
-    /// Fetched but below the points threshold -- callers cache these to
-    /// avoid refetching while the story stays unranked
     let belowThresholdIDs: [Int]
 }
 
-/// Raw item from the HN Firebase API -- most fields are absent on
-/// deleted/dead items, so everything but `id` is optional
+/// Every field but `id` can be absent, for example on deleted items.
 struct HNItem: Decodable, Sendable {
     let id: Int
     let type: String?

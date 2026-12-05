@@ -1,12 +1,8 @@
 import SwiftUI
 
-/// The toolbar filter panel. These are view filters people flip
-/// situationally, so they live next to the list and apply immediately;
-/// Settings keeps the preferences that rarely change. Counts are spelled
-/// out here in words instead of squeezed into toolbar badges.
+/// The toolbar filter panel. Filters apply immediately.
 struct FilterPopover: View {
-    // Read here rather than passed in: only this small view re-renders as
-    // the classifier's progress ticks, not the whole story list
+    // Read here, so only this view re-renders as classification progresses.
     @Environment(AppState.self) private var appState
     @AppStorage("minPoints") private var minPoints = 35
     @AppStorage("showCommunityPosts") private var showCommunityPosts = true
@@ -15,7 +11,6 @@ struct FilterPopover: View {
     @AppStorage("hideAIStories") private var hideAIStories = false
     @FocusState private var pointsFocused: Bool
 
-    /// The on-device model can run on this Mac
     let classifierAvailable: Bool
     let shownCount: Int
     let totalCount: Int
@@ -24,8 +19,7 @@ struct FilterPopover: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             LabeledContent("Minimum points") {
-                // The formatted field commits on Enter or focus loss, not per
-                // keystroke, so typing "100" doesn't fan out at 1 and 10
+                // Commits on Enter or focus loss, so typing "100" doesn't fetch at 1 and 10.
                 TextField("Points", value: $minPoints, format: .number)
                     .multilineTextAlignment(.trailing)
                     .frame(width: 48)
@@ -56,18 +50,13 @@ struct FilterPopover: View {
         }
         .padding()
         .frame(width: 260)
-        // The popover hands first responder to the points field on open,
-        // selecting its text so any keystroke replaced the threshold.
-        // Neither `defaultFocus(_, false)` nor resigning in `.task` at
-        // appearance prevents it; the assignment lands a beat later, so
-        // resign after the presentation settles.
+        // macOS focuses and selects the points field after the popover opens; see AGENTS.md.
         .task {
             try? await Task.sleep(for: .milliseconds(150))
             pointsFocused = false
         }
         .onChange(of: hideAIStories) {
-            // Hiding needs verdicts, so the first use opts in to classification;
-            // Settings > Experimental is the switch to turn it back off
+            // Hiding needs verdicts, so it turns classification on.
             if hideAIStories { classifyAIStories = true }
         }
     }

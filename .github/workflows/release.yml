@@ -44,9 +44,7 @@ jobs:
       - name: Update Homebrew tap
         env:
           TAP_TOKEN: ${{ secrets.TAP_GITHUB_TOKEN }}
-          # Homebrew symbol for MACOSX_DEPLOYMENT_TARGET in project.pbxproj.
-          # brew audit checks the shipped app's minimum OS against the cask's
-          # depends_on, so the floor has to move with the release, here.
+          # Homebrew name of MACOSX_DEPLOYMENT_TARGET; brew audit requires a match.
           CASK_MACOS: tahoe
         run: |
           VERSION="${GITHUB_REF_NAME#v}"

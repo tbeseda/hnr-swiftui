@@ -6,46 +6,25 @@ final class AppState {
     var isLoading = false
     var error: String?
     var hoveredURL: URL?
-
-    /// Why the last fetch of the remote keyword list failed, for the notice
-    /// under the toolbar while classification is on. Nil once a fetch succeeds.
+    /// Why the last keyword list fetch failed; nil after a success.
     var remoteConfigError: String?
-
-    /// Count of new stories found by background checks
+    /// Stored stories that the next refresh shows above the divider.
     var newStoryCount = 0
-
-    /// Story IDs from the previous refresh -- used to detect newly qualified stories
+    /// IDs displayed before the last refresh, for the newly qualified marker.
     private(set) var previousStoryIDs: Set<String> = []
-
-    /// AI-topic verdicts the displayed list is filtered by. A snapshot of
-    /// `storedVerdicts` taken wherever `stories` is assigned, so verdicts
-    /// landing in the background never remove a story mid-session -- they
-    /// take effect at the next refresh, like everything else.
+    /// The snapshot of `storedVerdicts` that the list filters by. Changes only on user action.
     private(set) var verdicts: [String: AIVerdict] = [:]
 
     private let client = HNClient()
-    /// Starts on the bundled keyword lists; `loadRemoteConfig` swaps in the
-    /// GitHub copy. A struct, so swapping is one assignment and the running
-    /// classifier pass picks it up at its next story.
     private var classifier = StoryClassifier(keywords: RemoteConfig.bundled.aiKeywords)
-
-    /// Canonical accumulation of every qualifying story the app has seen,
-    /// keyed by ID and persisted across launches. The HN API's ranked lists
-    /// forget stories after ~2 days, so without this store, infrequent
-    /// refreshes would show gaps.
+    /// Every qualifying story seen within `storeHorizonSeconds`, persisted.
     private var storedStories: [String: Story] = [:]
-
-    /// Verdicts for stored stories, persisted next to the store and written
-    /// by the background classifier pass
     private var storedVerdicts: [String: StoredVerdict] = [:]
     private var classifyTask: Task<Void, Never>?
-
-    /// IDs fetched this session and found below the threshold, kept so
-    /// refreshes and background checks skip them while they stay unranked
+    /// Below-threshold IDs fetched this session at `checkedMinPoints`.
     private var checkedIDs: Set<Int> = []
     private var checkedMinPoints: Int?
 
-    /// Stories older than this age out of the store and the displayed list
     private static let storeHorizonSeconds = 14 * 24 * 3600
 
     init() {
@@ -53,35 +32,24 @@ final class AppState {
         storedVerdicts = Self.loadVerdicts()
     }
 
-    /// Phase 1 of a refresh, synchronous so the UI updates in one frame:
-    /// promotes stored stories (background-check finds) into the displayed
-    /// list and returns the ID that becomes the new unread divider -- the
-    /// story that was on top when refresh was invoked.
+    /// Shows stored stories at once and returns the new last-seen story ID.
     func beginRefresh(minPoints: Int, lastSeenStoryID: String) -> String {
         isLoading = true
         error = nil
         newStoryCount = 0
         resetCheckedIDsIfThresholdChanged(minPoints)
 
-        // The current topmost story becomes the new "last seen"
         let previousTopID = stories.first?.storyID ?? lastSeenStoryID
-
-        // Snapshot displayed IDs before promoting, so newly promoted
-        // stories get the "newly qualified" marker immediately
         let currentIDs = Set(stories.map(\.storyID))
         syncVerdictSnapshot()
         stories = displayList(minPoints: minPoints)
         if !currentIDs.isEmpty {
             previousStoryIDs = currentIDs
         }
-
         return previousTopID
     }
 
-    /// Phase 2: settle scores and discover risers over the network, then
-    /// re-render from the store. With `classify` on, the keyword lists are
-    /// refreshed from GitHub alongside, and a background pass then picks up
-    /// whatever the fan-out stored.
+    /// Fetches stories, stores the qualifying ones, and shows the store, also when the fetch fails.
     func finishRefresh(minPoints: Int, classify: Bool) async {
         if classify { loadRemoteConfig() }
         do {
@@ -94,26 +62,19 @@ final class AppState {
             saveStore()
             saveVerdicts()
         } catch {
-            // Superseded by a newer threshold change: that task owns the
-            // state from here, including `isLoading`
+            // A newer threshold change cancelled this task and owns `isLoading`.
             if Task.isCancelled { return }
             self.error = error.localizedDescription
         }
 
-        // Display from the store even when the fetch failed -- stale stories
-        // beat an error screen when offline
         syncVerdictSnapshot()
         stories = displayList(minPoints: minPoints)
         isLoading = false
         if classify { classifyPendingStories() }
     }
 
-    /// Threshold change from the filter panel. Re-renders from the store at
-    /// once (raising the bar needs no network: the store already holds
-    /// everything above the old one), then fans out for stories that now
-    /// qualify when the bar was lowered. No `beginRefresh`, so the unread
-    /// divider and the new-story count stay put -- changing a filter is not
-    /// "I've read these".
+    /// Shows the store at a new threshold and fetches only when the threshold went down.
+    /// The unread divider and the new-story count do not change.
     func applyThreshold(minPoints: Int, classify: Bool) async {
         let previous = checkedMinPoints
         resetCheckedIDsIfThresholdChanged(minPoints)
@@ -121,8 +82,7 @@ final class AppState {
         syncVerdictSnapshot()
         stories = displayList(minPoints: minPoints)
 
-        // Either branch settles `isLoading`: a superseded fan-out that this
-        // change cancelled returned early and left it set
+        // Both branches set `isLoading`, which a cancelled fetch left on.
         if let previous, minPoints < previous {
             isLoading = true
             await finishRefresh(minPoints: minPoints, classify: classify)
@@ -131,60 +91,42 @@ final class AppState {
         }
     }
 
-    /// Background check: find qualifying stories newer than the current top of
-    /// the displayed list, fold them into the store, and update the count.
-    /// The displayed list only changes on user-initiated refresh. With
-    /// `classify` on, the few new finds are classified here, before the
-    /// count, so a count that excludes AI stories is right when the badge
-    /// updates rather than a second later.
+    /// Stores stories newer than the top displayed story and recounts. Never changes the list.
     func checkForNewStories(minPoints: Int, classify: Bool, hidingAI: Bool) async {
-        guard let topID = stories.first?.storyID, let referenceID = Int(topID) else { return }
-
+        guard let referenceID = stories.first?.itemID else { return }
         resetCheckedIDsIfThresholdChanged(minPoints)
 
-        do {
-            let knownIDs = Set(storedStories.keys.compactMap(Int.init).filter { $0 > referenceID })
-            let result = try await client.fetchNewStories(
-                minPoints: minPoints,
-                newerThan: referenceID,
-                knownIDs: knownIDs,
-                checkedIDs: checkedIDs
-            )
-
+        let knownIDs = Set(storedStories.keys.compactMap(Int.init).filter { $0 > referenceID })
+        if let result = try? await client.fetchNewStories(
+            minPoints: minPoints,
+            newerThan: referenceID,
+            knownIDs: knownIDs,
+            checkedIDs: checkedIDs
+        ) {
             checkedIDs.formUnion(result.belowThresholdIDs)
             if !result.qualifying.isEmpty {
                 for story in result.qualifying {
                     storedStories[story.storyID] = story
                 }
                 saveStore()
+                // Classify before the count, so the badge excludes AI stories while hiding.
                 if classify { await classifyNow(result.qualifying) }
             }
-
             recountNewStories(minPoints: minPoints, hidingAI: hidingAI)
-        } catch {
-            // Silently ignore background check failures
         }
 
-        // Anything still pending (a backlog, or finds classifyNow skipped)
         if classify { classifyPendingStories() }
     }
 
-    /// Stored stories newer than the top of the displayed list that the next
-    /// refresh would show -- the toolbar and dock badge number. While hiding,
-    /// stories already classified AI don't count, since refresh would hide them.
     func recountNewStories(minPoints: Int, hidingAI: Bool) {
-        guard let topID = stories.first?.storyID, let referenceID = Int(topID) else { return }
-        newStoryCount = storedStories.values
-            .filter {
-                (Int($0.storyID) ?? 0) > referenceID
-                    && $0.points >= minPoints
-                    && !(hidingAI && storedVerdicts[$0.storyID]?.verdict == .ai)
-            }
-            .count
+        guard let referenceID = stories.first?.itemID else { return }
+        newStoryCount = storedStories.values.count {
+            $0.itemID > referenceID
+                && $0.points >= minPoints
+                && !(hidingAI && storedVerdicts[$0.storyID]?.verdict == .ai)
+        }
     }
 
-    /// Cached below-threshold verdicts are only valid for the threshold
-    /// they were checked against
     private func resetCheckedIDsIfThresholdChanged(_ minPoints: Int) {
         if checkedMinPoints != minPoints {
             checkedIDs = []
@@ -195,43 +137,28 @@ final class AppState {
     private func displayList(minPoints: Int) -> [Story] {
         storedStories.values
             .filter { $0.points >= minPoints }
-            .sorted {
-                if $0.createdAtTimestamp != $1.createdAtTimestamp {
-                    return $0.createdAtTimestamp > $1.createdAtTimestamp
-                }
-                return $0.storyID > $1.storyID
-            }
+            .sorted { $0.itemID > $1.itemID }
     }
 
     // MARK: - AI classification
 
-    /// Copies stored verdicts into the display snapshot. Called wherever
-    /// `stories` is assigned and when the user turns hiding on -- both are
-    /// user actions, which keeps the rule that the list only changes on
-    /// user action, never from background work.
+    /// Call only on user action: the list must not change from background work.
     func syncVerdictSnapshot() {
         verdicts = storedVerdicts.mapValues(\.verdict)
     }
 
-    /// The latest stored verdict for a story, for display in the row's
-    /// expanded metadata. Read-only and not what the list filters by; that
-    /// is the `verdicts` snapshot.
+    /// The latest verdict, for the expanded row. The list filters by `verdicts`.
     func storedVerdict(for storyID: String) -> StoredVerdict? {
         storedVerdicts[storyID]
     }
 
-    /// Stored stories with a verdict from the current prompt and model, out
-    /// of all stored stories -- the Settings status line
+    /// Stored stories with a current verdict, out of all stored stories.
     var classificationProgress: (classified: Int, total: Int) {
-        let classified = storedStories.keys.filter { storedVerdicts[$0]?.isCurrent == true }.count
+        let classified = storedStories.keys.count { storedVerdicts[$0]?.isCurrent == true }
         return (classified, storedStories.count)
     }
 
-    /// Starts a background pass over stored stories lacking a current
-    /// verdict, newest first, one at a time (~300 ms each). A no-op while a
-    /// pass is running; the running pass re-derives the pending list every
-    /// iteration, so stories stored mid-pass are picked up. Results reach the
-    /// displayed list only at the next refresh, via the `verdicts` snapshot.
+    /// Classifies stored stories without a current verdict, newest first. A no-op while a pass runs.
     func classifyPendingStories() {
         guard classifyTask == nil, StoryClassifier.unavailableReason == nil else { return }
 
@@ -246,8 +173,7 @@ final class AppState {
                 }
             }
             if unsaved > 0 { saveVerdicts() }
-            // A cancelled pass was already cleared by stopClassifying, and a
-            // newer pass may own the slot by now
+            // `stopClassifying` cleared a cancelled pass, and a newer pass can own the slot.
             if !Task.isCancelled { classifyTask = nil }
         }
     }
@@ -257,10 +183,7 @@ final class AppState {
         classifyTask = nil
     }
 
-    /// Refreshes the keyword lists from this repo on GitHub, so a new AI
-    /// product name applies without a release. Its own task: the refresh
-    /// that triggers it shouldn't wait on GitHub. A failure keeps the lists
-    /// already in use and is reported in `remoteConfigError`.
+    /// Fetches the keyword lists from GitHub. A failure keeps the current lists.
     func loadRemoteConfig() {
         Task {
             do {
@@ -274,12 +197,7 @@ final class AppState {
         }
     }
 
-    /// Runs the keyword stage over every stored story not already AI.
-    /// Microseconds per story, so a new list takes effect at once instead
-    /// of waiting for a full reclassification. Upward only: a title the
-    /// list no longer names keeps its verdict until the next prompt
-    /// version, and page descriptions aren't stored, so a new term reaches
-    /// them only for stories classified from now on.
+    /// Runs the keyword stage over stored stories not already AI. Never removes an AI verdict.
     private func reapplyKeywords() {
         var changed = false
         for story in storedStories.values where storedVerdicts[story.storyID]?.verdict != .ai {
@@ -291,9 +209,6 @@ final class AppState {
         if changed { saveVerdicts() }
     }
 
-    /// Classifies specific stories right away, awaiting each one. For the
-    /// handful a background check finds; the backlog pass skips stories
-    /// classified here because it re-derives its pending list.
     private func classifyNow(_ stories: [Story]) async {
         guard StoryClassifier.unavailableReason == nil else { return }
         for story in stories where storedVerdicts[story.storyID]?.isCurrent != true {
@@ -306,7 +221,6 @@ final class AppState {
         storedVerdicts[story.storyID] = await classifier.classify(story)
     }
 
-    /// Newest stored story without a verdict from the current prompt and model
     private func nextPendingStory() -> Story? {
         storedStories.values
             .filter { storedVerdicts[$0.storyID]?.isCurrent != true }
@@ -351,7 +265,6 @@ final class AppState {
         try? data.write(to: Self.verdictsURL, options: .atomic)
     }
 
-    /// Ages stories out of the store and drops verdicts that no longer have a story
     private func pruneStore() {
         let cutoff = Int(Date().timeIntervalSince1970) - Self.storeHorizonSeconds
         storedStories = storedStories.filter { $0.value.createdAtTimestamp >= cutoff }

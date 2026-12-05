@@ -1,9 +1,7 @@
 import SwiftUI
 
-/// Preferences that rarely change. View filters (points threshold, community
-/// posts, front page, AI) live in the toolbar filter panel instead.
+/// Preferences that rarely change. View filters live in `FilterPopover`.
 struct SettingsView: View {
-    @AppStorage("openLinksInBackground") private var openLinksInBackground = false
     @AppStorage("refreshInterval") private var refreshInterval = 300
     @AppStorage("showDockBadge") private var showDockBadge = true
     @AppStorage("classifyAIStories") private var classifyAIStories = false
@@ -24,9 +22,6 @@ struct SettingsView: View {
                     Text("30 minutes").tag(1800)
                 }
                 Toggle("Dock icon badge", isOn: $showDockBadge)
-                Toggle("Open links in background", isOn: .constant(false))
-                    .disabled(true)
-                    .help("Not yet supported — browsers override background open requests")
             }
 
             Section {
@@ -42,7 +37,6 @@ struct SettingsView: View {
         .frame(width: 350)
         .fixedSize()
         .onAppear {
-            openLinksInBackground = false
             classifierUnavailableReason = StoryClassifier.unavailableReason
         }
     }

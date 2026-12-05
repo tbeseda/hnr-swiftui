@@ -26,12 +26,14 @@ The app is not signed. To open it for the first time, either:
 
 ## Usage
 
-Stories load on launch and can be refreshed manually. A divider line separates new stories from previously seen ones. Background checks every 5 minutes update the dock badge with a count of new stories.
+Stories load on launch. Refresh with Cmd+R. A divider separates new stories from the ones you saw at the last refresh. A background check updates the dock badge with the count of new stories.
 
-- Click a story title to open the link in your browser
-- Click the comment count to open the HN discussion
-- The filter button in the toolbar holds the minimum points threshold, community posts, and front page filters
-- Experimental: **Hide AI stories** in the filter panel classifies stories with keyword lists and the on-device Apple Intelligence model, and reads the page description of stories from the past week. Requires Apple Intelligence to be enabled. Titles never leave your Mac; the app does fetch page descriptions from story sites and its keyword list from this repo. Turn classification off again under **Settings > Experimental**.
+- Click a title to open the link in your browser.
+- Click the points or comment count to open the HN discussion.
+- Click the time to show the author, posted time, link, and self-post text.
+- Type in the search field to filter by title or site.
+- The filter button holds the minimum points, community posts, front page, and AI filters.
+- Experimental: **Hide AI stories** in the filter panel classifies stories with keyword lists and the on-device Apple Intelligence model. It needs Apple Intelligence. Titles never leave your Mac. The app fetches the page description of stories from the past week, and its keyword list from this repo. Turn classification off under **Settings > Experimental**.
 
 ## Build from source
 

@@ -1,30 +1,24 @@
 import Foundation
 import FoundationModels
 
-/// Verdict of the on-device AI-topic classifier for one story
 enum AIVerdict: String, Codable, Sendable {
     case ai
     case notAI
-    /// The model refused, tripped a guardrail, or answered off-format. The
-    /// filter fails open: unknown stories are shown.
+    /// No usable model answer. The filter shows these stories.
     case unknown
 }
 
-/// Which stage of the classifier produced a verdict, for the expanded row
+/// The classifier stage that produced a verdict.
 enum VerdictSource: String, Codable, Sendable {
-    /// The title or hostname matched the keyword lists
     case title
-    /// The on-device model judged the title
     case model
-    /// The page's description matched the keyword lists after the model said no
     case page
 }
 
-/// A verdict pinned to the prompt and model version that produced it, so a
-/// prompt change or a new OS model triggers reclassification
+/// A verdict pinned to the prompt and model versions that produced it.
 struct StoredVerdict: Codable, Sendable {
     let verdict: AIVerdict
-    /// Nil on verdicts written before stages were recorded
+    /// Nil on verdicts from before prompt version 3.
     let source: VerdictSource?
     let promptVersion: Int
     let modelVersion: String
@@ -35,47 +29,21 @@ struct StoredVerdict: Codable, Sendable {
     }
 }
 
-/// Classifies a story as AI-topic or not, in three stages: the keyword
-/// lists over the title and host, Apple's on-device model over the title,
-/// and for recent stories the model said no to, the same keyword lists over
-/// the page's description tags.
-///
-/// Why keywords first (measured Sept 2026 on the "26.4" model, 82 hard
-/// negatives = generic titles a permissive prompt had flagged, 44 clear
-/// positives): a rubric-style prompt flagged 69 of the 82 negatives. A
-/// strict "default is no" prompt flagged 0 of 82 but missed 15 of 44
-/// positives, most of which literally contain "AI" or an AI company name.
-/// Keywords catch those with 0 false positives and settle ~25% of the store
-/// in microseconds.
-///
-/// Why the page stage is keywords too (measured 21 Sept 2026, 80 newest
-/// stories both title stages had passed): the strict prompt shown the page
-/// excerpt said yes to 2 of 70, saying no even to "After Anthropic made
-/// Fable 5 permanently available". The keyword lists over the description
-/// tags flipped 8, six of them AI ("Left-pad strings with TypeSafe AI's
-/// Jev"), one wrong. Body text and HN comments were mostly passing mentions.
-///
-/// The prompt shape is deliberate: one plain-text yes/no prompt per story,
-/// fresh session each time, greedy sampling, ~300 ms, 0 refusals over 200
-/// titles. Structured (@Generable) output with a rubric was refused 30-100%
-/// of the time, batching titles tripped the guardrail every time, and page
-/// text in the prompt lowered accuracy. Keep it title + hostname, one story
-/// per prompt, plain text out.
+/// Classifies a story as AI-topic in three stages: keywords on the title and host, the
+/// on-device model on the title, then keywords on the page description. Read AGENTS.md
+/// before you change the prompt or the stages.
 struct StoryClassifier: Sendable {
-    /// Bump when `instructions`, the prompt format, the stages, or the
-    /// built-in keyword lists change
+    /// Bump when the instructions, the prompt, the stages, or the bundled keyword lists change.
     static let promptVersion = 3
 
-    /// Apple ships distinct on-device models at 26.0, 26.4, and 27.0. Pinning
-    /// verdicts to this coarse version rather than the exact OS build avoids a
-    /// full reclassification on every point release.
+    /// Apple ships distinct on-device models at 26.0, 26.4, and 27.0.
     static var modelVersion: String {
         if #available(macOS 27, *) { return "27.0" }
         if #available(macOS 26.4, *) { return "26.4" }
         return "26.0"
     }
 
-    /// Why the classifier can't run right now, or nil when it can
+    /// Why the model can't run, or nil when it can.
     static var unavailableReason: String? {
         switch SystemLanguageModel.default.availability {
         case .available:
@@ -91,26 +59,17 @@ struct StoryClassifier: Sendable {
         }
     }
 
-    /// Stories older than this skip the page stage. The fetch is a request
-    /// to the story's host from the user's IP for a story they may never
-    /// click, so it is spent on the week's stories, the ones actually read.
+    /// Stories older than this skip the page stage.
     static let pageHorizon: TimeInterval = 7 * 24 * 3600
 
-    /// Read at most this much of a page while looking for `</head>`.
-    /// Measured Sept 2026: heads ended by 6 KB at the median, 58 KB at p90,
-    /// 247 KB at the worst.
     private static let pageByteLimit = 256 * 1024
 
     private static let descriptionKeys: Set<String> = [
         "og:description", "twitter:description", "description", "og:title",
     ]
 
-    /// Keyword lists from `RemoteConfig`, compiled
     let keywords: AIKeywords
 
-    /// Separate from `HNClient`'s session: two connections per host, a
-    /// short timeout, no cookies or cache, and a User-Agent that says who
-    /// is asking. Measured Sept 2026: 75 of 80 hosts answer it.
     private static let pageSession: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.httpMaximumConnectionsPerHost = 2
@@ -124,9 +83,7 @@ struct StoryClassifier: Sendable {
         return URLSession(configuration: config)
     }()
 
-    /// Strict on purpose: the model sees only titles the keyword pass
-    /// didn't settle, and on generic titles it must say no. Rubric bullets
-    /// adapted from unslop.news (github.com/leiDnedyA/hn-without-ai).
+    /// Strict: a generic title gets "no". Rubric adapted from unslop.news (github.com/leiDnedyA/hn-without-ai).
     private static let instructions = """
     You decide whether a Hacker News submission is about artificial intelligence, from its title alone.
 
@@ -139,9 +96,7 @@ struct StoryClassifier: Sendable {
     Everything else is no: programming languages, developer tools, hardware, operating systems, security, science, business, politics, and products with no AI angle in the title. A vague or generic title is no. Do not guess at AI content that the title does not mention.
     """
 
-    /// Stage one alone: the verdict when the title or host names AI, else
-    /// nil. `AppState` also uses this to apply a new keyword list to stored
-    /// verdicts without a model pass.
+    /// The keyword stage alone: an AI verdict on a match, else nil.
     func keywordVerdict(for story: Story) -> StoredVerdict? {
         let hit = keywords.matches(story.title) || story.hostname.map(keywords.matchesHost) == true
         return hit ? verdict(.ai, source: .title) : nil
@@ -150,8 +105,7 @@ struct StoryClassifier: Sendable {
     func classify(_ story: Story) async -> StoredVerdict {
         if let verdict = keywordVerdict(for: story) { return verdict }
 
-        // The page fetch overlaps the model call and is cancelled unawaited
-        // when the model says yes, so the pass stays model-bound
+        // Runs alongside the model call. Unawaited after a "yes", so Swift cancels it.
         let recent = Date().timeIntervalSince1970 - Double(story.createdAtTimestamp) < Self.pageHorizon
         async let page: String? = recent ? await pageDescription(of: story) : nil
         let fromModel = await modelVerdict(for: story)
@@ -169,7 +123,7 @@ struct StoryClassifier: Sendable {
         Is this submission about AI? Answer only yes or no.
         """
 
-        // Refusals, guardrail violations, and context errors all fail open
+        // Refusals, guardrail violations, and context errors all fail open.
         guard let response = try? await session.respond(
             to: prompt,
             options: GenerationOptions(sampling: .greedy)
@@ -181,10 +135,7 @@ struct StoryClassifier: Sendable {
         return .unknown
     }
 
-    /// The page's description tags and og:title, entity-decoded and joined,
-    /// or nil when the page can't be read or has none. Reads the response
-    /// only until `</head>` (or the byte limit): the tags live there, and
-    /// the rest of the page is the bulk of the bytes.
+    /// The description meta tags from the page head, joined, or nil.
     private func pageDescription(of story: Story) async -> String? {
         guard let url = story.url.flatMap(URL.init(string:)),
               url.scheme == "http" || url.scheme == "https",
@@ -199,15 +150,14 @@ struct StoryClassifier: Sendable {
             for try await byte in bytes {
                 data.append(byte)
                 if data.count >= Self.pageByteLimit { break }
-                // ASCII-lowercase the tail before comparing: `| 0x20` maps
-                // letters to lowercase and leaves `<`, `/`, `>` alone
+                // `| 0x20` lowercases ASCII letters and leaves `<`, `/`, and `>` unchanged.
                 if byte == UInt8(ascii: ">"), data.count >= headEnd.count,
                    data.suffix(headEnd.count).map({ $0 | 0x20 }).elementsEqual(headEnd) {
                     break
                 }
             }
         } catch {
-            // A connection dropped mid-body still leaves a usable head
+            // A connection dropped mid-body still leaves a usable head.
             if Task.isCancelled { return nil }
         }
 

@@ -13,6 +13,9 @@ struct Story: Identifiable, Hashable, Sendable, Codable {
 
     var id: String { storyID }
 
+    /// HN item IDs increase with creation time.
+    var itemID: Int { Int(storyID) ?? 0 }
+
     var isShowHN: Bool { tags.contains("show_hn") }
     var isAskHN: Bool { tags.contains("ask_hn") }
     var isLaunchHN: Bool { tags.contains("launch_hn") }
@@ -28,23 +31,22 @@ struct Story: Identifiable, Hashable, Sendable, Codable {
         return text.isEmpty ? nil : text
     }
 
-    /// Hostname extracted from URL, e.g. "github.com"
+    /// Host without a leading "www."
     var hostname: String? {
         guard let url, let host = URL(string: url)?.host() else { return nil }
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
 
-    /// URL to the HN discussion page
     var hnURL: URL {
         URL(string: "https://news.ycombinator.com/item?id=\(storyID)")!
     }
 
-    /// The story's external URL, falling back to the HN discussion page
+    /// The story URL, or the HN discussion for self posts
     var linkURL: URL {
         url.flatMap(URL.init(string:)) ?? hnURL
     }
 
-    /// Relative time for today's stories, short day-of-week + time for older
+    /// "5m ago" for today's stories, "Tue 14:30" for older ones
     var timeLabel: String {
         let date = Date(timeIntervalSince1970: Double(createdAtTimestamp))
 
@@ -62,7 +64,6 @@ struct Story: Identifiable, Hashable, Sendable, Codable {
         return Self.olderDateFormatter.string(from: date)
     }
 
-    /// Absolute posting time in the app's fixed `yyyy-MM-dd HH:mm` format
     var postedLabel: String {
         Self.postedDateFormatter.string(from: Date(timeIntervalSince1970: Double(createdAtTimestamp)))
     }
@@ -81,10 +82,7 @@ struct Story: Identifiable, Hashable, Sendable, Codable {
         return f
     }()
 
-    /// Builds a Story from a Firebase API item, or nil for non-stories
-    /// and deleted/dead items. Tags are derived: the Firebase API has no
-    /// tag field, but Show/Ask/Launch HN are title conventions and
-    /// front-page membership comes from the top-stories ranking.
+    /// Nil for non-stories and deleted or dead items. Tags come from the title prefix and `isFrontPage`.
     init?(item: HNItem, isFrontPage: Bool) {
         guard item.type == "story",
               item.deleted != true, item.dead != true,
