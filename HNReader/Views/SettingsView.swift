@@ -2,9 +2,9 @@ import SwiftUI
 
 /// Preferences that rarely change. View filters live in `FilterPopover`.
 struct SettingsView: View {
-    @AppStorage("refreshInterval") private var refreshInterval = 300
-    @AppStorage("showDockBadge") private var showDockBadge = true
-    @AppStorage("classifyAIStories") private var classifyAIStories = false
+    @AppStorage(.refreshInterval) private var refreshInterval
+    @AppStorage(.showDockBadge) private var showDockBadge
+    @AppStorage(.classifyAIStories) private var classifyAIStories
     @Environment(AppState.self) private var appState
 
     @State private var classifierUnavailableReason: String?

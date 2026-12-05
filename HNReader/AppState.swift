@@ -10,7 +10,7 @@ final class AppState {
     var remoteConfigError: String?
     /// Stored stories that the next refresh shows above the divider.
     var newStoryCount = 0
-    /// IDs displayed before the last refresh, for the newly qualified marker.
+    /// IDs displayed before the last refresh, for the unread dot.
     private(set) var previousStoryIDs: Set<String> = []
     /// The snapshot of `storedVerdicts` that the list filters by. Changes only on user action.
     private(set) var verdicts: [String: AIVerdict] = [:]
@@ -40,12 +40,11 @@ final class AppState {
         resetCheckedIDsIfThresholdChanged(minPoints)
 
         let previousTopID = stories.first?.storyID ?? lastSeenStoryID
-        let currentIDs = Set(stories.map(\.storyID))
+        let shown = stories
         syncVerdictSnapshot()
         stories = displayList(minPoints: minPoints)
-        if !currentIDs.isEmpty {
-            previousStoryIDs = currentIDs
-        }
+        // At launch nothing is shown yet, and the store holds what the last session showed.
+        previousStoryIDs = Set((shown.isEmpty ? stories : shown).map(\.storyID))
         return previousTopID
     }
 

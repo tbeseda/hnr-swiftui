@@ -2,14 +2,14 @@ import SwiftUI
 
 struct ContentView: View {
     @Environment(AppState.self) private var appState
-    @AppStorage("minPoints") private var minPoints = 35
-    @AppStorage("lastSeenStoryID") private var lastSeenStoryID = ""
-    @AppStorage("showCommunityPosts") private var showCommunityPosts = true
-    @AppStorage("frontPageOnly") private var frontPageOnly = false
-    @AppStorage("refreshInterval") private var refreshInterval = 300
-    @AppStorage("showDockBadge") private var showDockBadge = true
-    @AppStorage("classifyAIStories") private var classifyAIStories = false
-    @AppStorage("hideAIStories") private var hideAIStories = false
+    @AppStorage(.minPoints) private var minPoints
+    @AppStorage(.lastSeenStoryID) private var lastSeenStoryID
+    @AppStorage(.showCommunityPosts) private var showCommunityPosts
+    @AppStorage(.frontPageOnly) private var frontPageOnly
+    @AppStorage(.refreshInterval) private var refreshInterval
+    @AppStorage(.showDockBadge) private var showDockBadge
+    @AppStorage(.classifyAIStories) private var classifyAIStories
+    @AppStorage(.hideAIStories) private var hideAIStories
     @State private var classifierAvailable = false
     @State private var hasLoaded = false
     @State private var showFilters = false

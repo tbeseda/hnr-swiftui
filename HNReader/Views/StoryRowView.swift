@@ -10,7 +10,7 @@ struct StoryRowView: View {
 
     @Environment(AppState.self) private var appState
     @Environment(\.openURL) private var openURL
-    @AppStorage("classifyAIStories") private var classifyAIStories = false
+    @AppStorage(.classifyAIStories) private var classifyAIStories
     @State private var isExpanded = false
 
     var body: some View {

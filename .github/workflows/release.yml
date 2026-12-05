@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v7
 
@@ -45,7 +45,7 @@ jobs:
         env:
           TAP_TOKEN: ${{ secrets.TAP_GITHUB_TOKEN }}
           # Homebrew name of MACOSX_DEPLOYMENT_TARGET; brew audit requires a match.
-          CASK_MACOS: tahoe
+          CASK_MACOS: golden_gate
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           SHA256="${{ steps.sha.outputs.sha256 }}"

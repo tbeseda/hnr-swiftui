@@ -4,11 +4,11 @@ import SwiftUI
 struct FilterPopover: View {
     // Read here, so only this view re-renders as classification progresses.
     @Environment(AppState.self) private var appState
-    @AppStorage("minPoints") private var minPoints = 35
-    @AppStorage("showCommunityPosts") private var showCommunityPosts = true
-    @AppStorage("frontPageOnly") private var frontPageOnly = false
-    @AppStorage("classifyAIStories") private var classifyAIStories = false
-    @AppStorage("hideAIStories") private var hideAIStories = false
+    @AppStorage(.minPoints) private var minPoints
+    @AppStorage(.showCommunityPosts) private var showCommunityPosts
+    @AppStorage(.frontPageOnly) private var frontPageOnly
+    @AppStorage(.classifyAIStories) private var classifyAIStories
+    @AppStorage(.hideAIStories) private var hideAIStories
     @FocusState private var pointsFocused: Bool
 
     let classifierAvailable: Bool

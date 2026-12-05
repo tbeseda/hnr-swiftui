@@ -36,12 +36,8 @@ struct StoryClassifier: Sendable {
     /// Bump when the instructions, the prompt, the stages, or the bundled keyword lists change.
     static let promptVersion = 3
 
-    /// Apple ships distinct on-device models at 26.0, 26.4, and 27.0.
-    static var modelVersion: String {
-        if #available(macOS 27, *) { return "27.0" }
-        if #available(macOS 26.4, *) { return "26.4" }
-        return "26.0"
-    }
+    /// Apple ships distinct on-device models at 26.0, 26.4, and 27.0. Add an `#available` branch for a new one.
+    static let modelVersion = "27.0"
 
     /// Why the model can't run, or nil when it can.
     static var unavailableReason: String? {
@@ -126,7 +122,7 @@ struct StoryClassifier: Sendable {
         // Refusals, guardrail violations, and context errors all fail open.
         guard let response = try? await session.respond(
             to: prompt,
-            options: GenerationOptions(sampling: .greedy)
+            options: GenerationOptions(samplingMode: .greedy)
         ) else { return .unknown }
 
         let answer = response.content.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()

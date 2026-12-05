@@ -46,29 +46,30 @@ struct Story: Identifiable, Hashable, Sendable, Codable {
         url.flatMap(URL.init(string:)) ?? hnURL
     }
 
-    /// "5m ago" for today's stories, "Tue 14:30" for older ones
+    /// "5m ago" today, "Tue 14:30" for the past six days, else `postedLabel`. A weekday never repeats.
     var timeLabel: String {
         let date = Date(timeIntervalSince1970: Double(createdAtTimestamp))
+        let calendar = Calendar.current
+        let daysAgo = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: .now)).day ?? 0
 
-        if Calendar.current.isDateInToday(date) {
+        switch daysAgo {
+        case ...0:
             let elapsed = Int(Date().timeIntervalSince1970) - createdAtTimestamp
-            if elapsed < 60 {
-                return "\(elapsed)s ago"
-            } else if elapsed < 3600 {
-                return "\(elapsed / 60)m ago"
-            } else {
-                return "\(elapsed / 3600)h ago"
-            }
+            if elapsed < 60 { return "\(elapsed)s ago" }
+            if elapsed < 3600 { return "\(elapsed / 60)m ago" }
+            return "\(elapsed / 3600)h ago"
+        case 1...6:
+            return Self.weekdayFormatter.string(from: date)
+        default:
+            return postedLabel
         }
-
-        return Self.olderDateFormatter.string(from: date)
     }
 
     var postedLabel: String {
         Self.postedDateFormatter.string(from: Date(timeIntervalSince1970: Double(createdAtTimestamp)))
     }
 
-    private static let olderDateFormatter: DateFormatter = {
+    private static let weekdayFormatter: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "EEE HH:mm"

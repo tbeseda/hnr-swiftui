@@ -10,11 +10,7 @@ xcodebuild -project HNReader.xcodeproj -scheme HNReader -configuration Debug bui
 
 Build in Release before you push: Release catches concurrency errors that Debug misses. There are no tests.
 
-Without Xcode (Command Line Tools only), typecheck against the macOS 26 SDK. This finds compile errors but does not build or run the app. The macOS 27 SDK fails here, because the Command Line Tools do not include the SwiftUI macro plugin that `@State` needs in that SDK.
-
-```sh
-swiftc -typecheck -sdk /Library/Developer/CommandLineTools/SDKs/MacOSX26.sdk -target arm64-apple-macos26.0 -swift-version 6 $(find HNReader -name '*.swift')
-```
+The build needs Xcode. The Command Line Tools cannot typecheck the views: they lack the SwiftUI macro plugin that `@State` needs in the macOS 27 SDK.
 
 ## Project
 
@@ -22,7 +18,7 @@ HNReader is a native macOS app that lists Hacker News stories newest first. It r
 
 ## Constraints
 
-- **macOS 26 and later only.** The classifier needs the macOS 26 Foundation Models framework, and one deployment target keeps availability checks out of the code.
+- **Latest stable macOS only (macOS 27).** The deployment target, local Xcode, and the CI runner image all move to each new stable macOS. One target keeps availability checks out of the code. Older macOS is deliberately unsupported.
 - **SwiftUI only.** Use AppKit only where SwiftUI has no equivalent. The one exception is `NSApp.dockTile.badgeLabel` for the dock badge. Use `@Environment(\.openURL)` to open links, `.pointerStyle(.link)` for the link pointer, and `defaultWindowPlacement` for the window size.
 - **No dependencies.** Use Foundation, SwiftUI, and Apple frameworks only (FoundationModels for the classifier).
 - **Swift 6 strict concurrency.** All model types are `Sendable`.
@@ -34,7 +30,7 @@ HNReader is a native macOS app that lists Hacker News stories newest first. It r
 
 - Scenes: one `WindowGroup` and one `Settings`.
 - `AppState` (`@MainActor @Observable`, injected with `.environment()`) holds the app state. `HNClient` and `StoryClassifier` are immutable `Sendable` structs.
-- `@AppStorage` holds user preferences.
+- `@AppStorage` holds user preferences. Declare each key and its default once, in `Preferences.swift`, and use `@AppStorage(.name)`.
 - Views are flat and declarative. Load data with `.task {}`, not `onAppear` plus `Task`. Show error and loading states inline. Prefer a computed property to a method that takes no parameters.
 - A view that reads a fast-changing `AppState` property gets its own small subview, so the story list does not re-render. Examples: `HoveredLinkBar` reads `hoveredURL`, and `FilterPopover` reads the classification progress.
 - `HNItem` (the API DTO) is `Decodable` only. `Story` is built from `HNItem` and is `Codable` for the local store.
@@ -105,11 +101,11 @@ The client drops items with `deleted` or `dead`, and requests that return litera
 - On refresh, `AppState.beginRefresh` saves the current top story ID as `lastSeenStoryID`. It does this synchronously, so the divider moves in the same frame as the new stories. `finishRefresh` only settles scores.
 - Stories above the divider are new since the last refresh. `lastSeenStoryID` persists with `@AppStorage`.
 - The divider sits above the first displayed story with an ID at or below `lastSeenStoryID`. It does not need an exact match, so a filter that hides the last-seen story keeps the divider.
-- An orange dot marks a story below the divider that was not displayed before the last refresh: it crossed the threshold since then.
+- An orange dot marks a story below the divider that was not displayed before the last refresh: it crossed the threshold since then, or a lower threshold revealed it. At launch, the store stands in for the last session's list, so stories that crossed the threshold while the app was closed also get the dot.
 
 ## Timestamps
 
-The list shows relative time for today's stories ("2h ago", "15m ago") and `EEE HH:mm` for older ones. The expanded row shows `yyyy-MM-dd HH:mm`. Do not use locale-dependent formats.
+The list shows relative time for today's stories ("2h ago", "15m ago"), `EEE HH:mm` for the six days before, and `yyyy-MM-dd HH:mm` for older stories. A label must never mean two different dates, so a weekday is shown only where it cannot repeat. The expanded row always shows `yyyy-MM-dd HH:mm`. Do not use locale-dependent formats.
 
 ## AI story filter (experimental)
 
@@ -152,8 +148,6 @@ One plain-text yes/no prompt per story, a new `LanguageModelSession` each time, 
 
 Any model error (refusal, guardrail, context) gives an `.unknown` verdict, and the story stays visible. The filter fails open.
 
-`GenerationOptions(sampling:)` is deprecated in the macOS 27 SDK. Its replacement, `init(samplingMode:)`, is not in the macOS 26 SDK. Keep `sampling:` until the release build uses the macOS 27 SDK.
-
 ### Page fetch
 
 The page fetch sends a request to the story's host from the user's IP, for a story the user may never open. So it is limited:
@@ -191,7 +185,7 @@ Verdicts are in `~/Library/Application Support/HNReader/verdicts.json` as `[stor
 
 - `source`: the stage that produced it (title, model, or page), shown in the expanded row.
 - `promptVersion`: bump `StoryClassifier.promptVersion` when the instructions, prompt, stages, or bundled lists change.
-- `modelVersion`: Apple ships distinct models at 26.0, 26.4, and 27.0.
+- `modelVersion`: Apple ships distinct models at 26.0, 26.4, and 27.0. When a point release ships a new model, add an `#available` branch to `StoryClassifier.modelVersion`.
 
 Stale verdicts still filter the list until the pass recomputes them, so a version bump does not flash unfiltered stories.
 
@@ -219,10 +213,10 @@ The app icon is in `HNReader/Assets.xcassets/AppIcon.appiconset/` (16 to 1024 px
 
 ## Release
 
-`.github/workflows/release.yml` runs on `v*` tags. It builds with `xcodebuild` on `macos-26`, sets `MARKETING_VERSION` from the tag, zips the `.app`, and creates a GitHub Release with generated notes. The build is unsigned. The only secret is the tap token (`TAP_GITHUB_TOKEN`).
+`.github/workflows/release.yml` runs on `v*` tags. It builds with `xcodebuild` on the `xcode-27` runner image (macOS 27, default Xcode), sets `MARKETING_VERSION` from the tag, zips the `.app`, and creates a GitHub Release with generated notes. The build is unsigned. The only secret is the tap token (`TAP_GITHUB_TOKEN`).
 
 The workflow then edits `Casks/hn-reader.rb` in `tbeseda/homebrew-tap` with `sed` (`version`, `sha256`, and the `depends_on macos:` floor) and pushes.
 
-- The floor comes from `CASK_MACOS` in the workflow. Keep it in sync with `MACOSX_DEPLOYMENT_TARGET`: `brew audit` fails the cask when `depends_on` disagrees with the minimum OS of the shipped app. So the floor moves only with a release.
+- The floor comes from `CASK_MACOS` in the workflow, as a Homebrew symbol (`golden_gate` is macOS 27, `tahoe` is 26). Keep it in sync with `MACOSX_DEPLOYMENT_TARGET`: `brew audit` fails the cask when `depends_on` disagrees with the minimum OS of the shipped app. So the floor moves only with a release.
 - Other cask changes (`desc`, `zap` paths, quarantine steps) are manual commits to the tap repo.
 - Homebrew 6 replaced the Ruby `postflight do` block with the declarative `postflight_steps` stanza (`run "/usr/bin/xattr", args: [...], must_succeed: false`). `brew style Casks/*.rb` in the tap checks the stanza, and `brew update` prints any deprecation that the tap trips.

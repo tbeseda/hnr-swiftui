@@ -8,6 +8,8 @@ A native macOS app for browsing Hacker News stories in reverse-chronological ord
 
 ## Install
 
+Requires macOS 27 or later.
+
 ### Homebrew
 
 ```sh
@@ -41,4 +43,4 @@ Stories load on launch. Refresh with Cmd+R. A divider separates new stories from
 xcodebuild -project HNReader.xcodeproj -scheme HNReader -configuration Release build
 ```
 
-Requires Xcode 26+ and macOS 26+.
+Requires Xcode 27 and macOS 27 or later.
